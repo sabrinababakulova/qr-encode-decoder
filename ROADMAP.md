@@ -1,0 +1,91 @@
+# QRStream roadmap
+
+Transfer a PDF offline from a display to a camera. The receiver should be able to join a looping video at any point, collect packets across passes and save a byte-for-byte copy of the original PDF.
+
+See [README.md](README.md) for setup, CLI commands and the current packet format. The checklists below describe the original plan. They do not track implementation status.
+
+## Transmission design
+
+The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current prototype displays **one full-screen QR code per frame at 24 fps**. Start camera testing with that format and keep the grid as a benchmark experiment.
+
+1. Read the PDF as bytes and compute its SHA-256 digest.
+2. Split it into 180-byte chunks. Add a transfer ID, chunk index, total count, payload length and CRC32 to each packet alongside the protocol signature, version and packet type.
+3. Send the filename, file size and digest in a metadata packet. Repeat it on each loop. Consider more frequent metadata and a MIME type for future formats.
+4. Encode raw packets with Segno. Preserve the white margin and use whole pixels for each QR module. Write an H.264 MP4 with PyAV.
+5. Read video frames with PyAV and decode QR symbols with ZXing-C++. Validate packets, group them by transfer ID and ignore identical duplicates.
+6. Reassemble chunks in index order. Verify size and SHA-256 before saving the file.
+
+## Phase 1 — PDF to QR images and back
+
+- [ ] Set up Python and dependencies with uv.
+- [ ] Read PDF bytes, split chunks and serialize packets.
+- [ ] Generate and decode QR PNGs.
+- [ ] Reassemble the PDF and verify its digest.
+- [ ] Test round trips, shuffled packets, duplicates, corruption and missing chunks.
+
+**Done when** the receiver restores the exact PDF using only the PNGs and rejects incomplete transfers.
+
+## Phase 2 — Video generation and decoding
+
+- [ ] Render full-screen QR frames and compile them into an MP4.
+- [ ] Decode packets directly from video without the source images.
+- [ ] Handle duplicate and out-of-order packets across loops.
+- [ ] Report progress and missing chunks.
+- [ ] Add configurable grids for the original multi-code experiment.
+
+**Done when** the MP4 alone is enough to recover the original PDF byte for byte.
+
+## Phase 3 — Physical camera transmission
+
+- [ ] Play the video full screen on a MacBook and record several loops on an iPhone at 24 fps. Keep the entire white margin visible.
+- [ ] Decode the recording and measure how many unique chunks each pass adds.
+- [ ] Start recording mid-loop and verify recovery across passes.
+- [ ] Add live webcam capture with OpenCV and continuous scanning.
+- [ ] Show completion percentage, missing packets, duplicates and useful bytes per second.
+- [ ] Test multiple QR codes per frame when grid mode is available.
+
+**Done when** the receiver restores a verified PDF from a recording of a separate screen. Matching frame rates alone do not synchronize exposure with display changes.
+
+## Phase 4 — Performance and recovery
+
+- [ ] Benchmark QR versions, payload sizes, error correction levels and frame rates.
+- [ ] Compare 1 × 1, 2 × 2, 4 × 3, 6 × 4 and 8 × 5 layouts at 1080p and 4K.
+- [ ] For grids, detect corner markers, correct perspective and crop individual cells.
+- [ ] Benchmark parallel decoding and measure CPU usage.
+- [ ] Test glare, motion blur, autofocus changes, compression and dropped frames.
+- [ ] Add Reed–Solomon recovery using an existing library. Try 100 data packets plus 20 recovery packets per group.
+- [ ] Compare recovery against simple looping under identical capture conditions.
+
+**Benchmark goal** for the grid experiment is a verified 1 MiB transfer in under a minute. Record time to completion, useful throughput, missed packets and loop count.
+
+### Theoretical throughput
+
+Each QR carries up to 180 file bytes. Rates exclude metadata, recovery packets and missed scans. A grid held for three frames at 30 fps gives 10 distinct grids per second.
+
+| Codes per frame | Distinct frames/s | Payload kB/s | Approximate time for 1 MiB |
+| ---: | ---: | ---: | ---: |
+| 1 | 5 | 0.90 | 19 min 25 s |
+| 1 | 24 | 4.32 | 4 min 3 s |
+| 4 | 5 | 3.60 | 4 min 51 s |
+| 12 | 10 | 21.60 | 49 s |
+| 24 | 10 | 43.20 | 24 s |
+| 24 | 15 | 64.80 | 16 s |
+| 24 | 30 | 129.60 | 8 s |
+
+## Phase 5 — User interface
+
+- [ ] Add drag-and-drop PDF input, video preview and MP4 download.
+- [ ] Build a mobile browser scanner with live transfer statistics.
+- [ ] Offer the verified file for download.
+- [ ] Support offline use as a progressive web app.
+- [ ] Evaluate TypeScript, React and WebAssembly for browser decoding.
+
+**Done when** a user can send and receive a PDF offline without a terminal.
+
+## Phase 6 — Advanced features
+
+- [ ] Support arbitrary file types and multiple files per transfer.
+- [ ] Add optional encryption and adaptive compression.
+- [ ] Persist incomplete sessions so scanning can resume later.
+- [ ] Evaluate fountain codes such as LT or RaptorQ for recovery from different subsets of packets.
+- [ ] Compare custom visual encodings with the QR baseline.

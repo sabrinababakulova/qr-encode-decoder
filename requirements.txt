@@ -1,0 +1,4 @@
+Pillow>=11
+segno>=1.6
+zxing-cpp>=2.3
+av>=14
