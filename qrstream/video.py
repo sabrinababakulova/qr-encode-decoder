@@ -48,11 +48,42 @@ def scan(image):
         yield code.bytes
 
 
+def frames(movie):
+    if not movie.streams.video:
+        raise ValueError("No video track")
+    start = None
+    for frame in movie.decode(video=0):
+        # Limit the cost of scanning 4K recordings without changing aspect ratio.
+        scale = min(1, 1920 / max(frame.width, frame.height))
+        gray = frame.reformat(width=int(frame.width * scale), height=int(frame.height * scale),
+                              format="gray")
+        plane = gray.planes[0]
+        image = Image.frombytes("L", (gray.width, gray.height), bytes(plane),
+                                "raw", "L", plane.line_size, 1)
+        elapsed = None
+        if frame.pts is not None:
+            if start is None:
+                start = frame.pts
+            elapsed = float((frame.pts - start + (getattr(frame, "duration", 0) or 0)) * frame.time_base)
+        yield image, elapsed
+
+
+def camera(index):
+    import av
+
+    if index < 0 or "avfoundation" not in av.formats_available:
+        raise ValueError("Live scan needs macOS AVFoundation and a nonnegative camera index")
+    try:
+        return av.open(f"{index}:none", format="avfoundation", mode="r",
+                       options={"framerate": str(FPS)})
+    except av.FFmpegError as error:
+        raise ValueError(f"Cannot open camera {index} at {FPS} fps. Check camera permission "
+                         f"and device support. {error}") from error
+
+
 def read(source):
     import av
 
     with av.open(str(source)) as movie:
-        if not movie.streams.video:
-            raise ValueError("MP4 contains no video track")
-        for frame in movie.decode(video=0):
-            yield from scan(frame.to_image().convert("L"))
+        for image, _ in frames(movie):
+            yield from scan(image)

@@ -1,8 +1,12 @@
 import argparse
 import hashlib
+import sys
 from pathlib import Path
 
+import av
+
 from . import qr, video
+from .receiver import receive
 from .protocol import packets, restore
 
 
@@ -19,14 +23,26 @@ def encode(source, target):
     return f"Wrote {i + 1} QR images to {target}"
 
 
-def decode(source, target):
+def decode(source, target, progress=None):
     if source.is_dir():
-        stream = (qr.read(p) for p in source.glob("*.png"))
+        data = restore(qr.read(p) for p in source.glob("*.png"))
     elif source.suffix.lower() in (".mp4", ".mov"):
-        stream = video.read(source)
+        with av.open(str(source)) as movie:
+            data = receive(video.frames(movie), progress=progress)
     else:
         raise ValueError("Expected an MP4, MOV or directory of QR images")
-    data = restore(stream)
+    return save(data, target)
+
+
+def scan(source, target):
+    if target.exists():
+        raise FileExistsError(f"Output already exists: {target}")
+    with video.camera(source) as movie:
+        data = receive(video.frames(movie), live=True, progress=sys.stderr)
+    return save(data, target)
+
+
+def save(data, target):
     with target.open("xb") as output:
         output.write(data)
     return f"Restored {len(data)} bytes to {target}\nVerified SHA-256 {hashlib.sha256(data).hexdigest()}"
@@ -40,10 +56,19 @@ def main():
         command.add_argument("source", type=Path)
         command.add_argument("-o", "--output", type=Path, required=True)
         command.set_defaults(action=action)
+    camera = commands.add_parser("scan", help="Receive from a live macOS camera at 24 fps")
+    camera.add_argument("--camera", type=int, default=0, dest="source")
+    camera.add_argument("-o", "--output", type=Path, required=True)
+    camera.set_defaults(action=scan)
     args = parser.parse_args()
     try:
-        print(args.action(args.source, args.output))
-    except (ValueError, OSError) as error:
+        if args.action is decode:
+            print(decode(args.source, args.output, progress=sys.stderr))
+        else:
+            print(args.action(args.source, args.output))
+    except KeyboardInterrupt:
+        parser.exit(130, "\nScan stopped.\n")
+    except (ValueError, OSError, av.FFmpegError) as error:
         parser.exit(1, f"qrstream: {error}\n")
 
 

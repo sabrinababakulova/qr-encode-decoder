@@ -2,7 +2,7 @@
 
 Transfer a PDF offline from a display to a camera. The receiver should be able to join a looping video at any point, collect packets across passes and save a byte-for-byte copy of the original PDF.
 
-See [README.md](README.md) for setup, CLI commands and the current packet format. The checklists below describe the original plan. They do not track implementation status.
+See [README.md](README.md) for setup, CLI commands and the current packet format. Checked tasks have been implemented. Physical camera validation is tracked separately.
 
 ## Transmission design
 
@@ -17,20 +17,20 @@ The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current p
 
 ## Phase 1 — PDF to QR images and back
 
-- [ ] Set up Python and dependencies with uv.
-- [ ] Read PDF bytes, split chunks and serialize packets.
-- [ ] Generate and decode QR PNGs.
-- [ ] Reassemble the PDF and verify its digest.
-- [ ] Test round trips, shuffled packets, duplicates, corruption and missing chunks.
+- [x] Set up Python and dependencies with uv.
+- [x] Read PDF bytes, split chunks and serialize packets.
+- [x] Generate and decode QR PNGs.
+- [x] Reassemble the PDF and verify its digest.
+- [x] Test round trips, shuffled packets, duplicates, corruption and missing chunks.
 
 **Done when** the receiver restores the exact PDF using only the PNGs and rejects incomplete transfers.
 
 ## Phase 2 — Video generation and decoding
 
-- [ ] Render full-screen QR frames and compile them into an MP4.
-- [ ] Decode packets directly from video without the source images.
-- [ ] Handle duplicate and out-of-order packets across loops.
-- [ ] Report progress and missing chunks.
+- [x] Render full-screen QR frames and compile them into an MP4.
+- [x] Decode packets directly from video without the source images.
+- [x] Handle duplicate and out-of-order packets across loops.
+- [x] Report progress and missing chunks.
 - [ ] Add configurable grids for the original multi-code experiment.
 
 **Done when** the MP4 alone is enough to recover the original PDF byte for byte.
@@ -38,13 +38,15 @@ The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current p
 ## Phase 3 — Physical camera transmission
 
 - [ ] Play the video full screen on a MacBook and record several loops on an iPhone at 24 fps. Keep the entire white margin visible.
-- [ ] Decode the recording and measure how many unique chunks each pass adds.
-- [ ] Start recording mid-loop and verify recovery across passes.
-- [ ] Add live webcam capture with OpenCV and continuous scanning.
-- [ ] Show completion percentage, missing packets, duplicates and useful bytes per second.
+- [x] Decode the recording and measure how many unique chunks each pass adds.
+- [x] Start recording mid-loop and verify recovery across passes.
+- [x] Add continuous macOS camera capture using PyAV and AVFoundation.
+- [x] Show completion percentage, missing packets, duplicates and useful bytes per second.
 - [ ] Test multiple QR codes per frame when grid mode is available.
 
 **Done when** the receiver restores a verified PDF from a recording of a separate screen. Matching frame rates alone do not synchronize exposure with display changes.
+
+**Physical test passed.** Two 1080p iPhone recordings at about 60 fps independently recovered all 87 packets from 24 fps playback. The longer recording collected all 86 data chunks in one pass. The shorter recording collected 84 then 2 across a loop boundary. Both results matched the source PDF byte for byte. A matched 24 fps capture remains a separate experiment.
 
 ## Phase 4 — Performance and recovery
 
