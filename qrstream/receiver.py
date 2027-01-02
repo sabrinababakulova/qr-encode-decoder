@@ -1,17 +1,25 @@
 """Collect packets across incomplete passes of a looping QR video."""
+from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
 from time import monotonic
 
-from .protocol import DATA, MANIFEST, restore, unpack
-from .video import scan
+from .protocol import DATA, MANIFEST, VERSION_OFFSET, restore, unpack
+from .video import GRIDS, scan, tiles
+
+
+def detect(cell):
+    return cell, list(scan(cell))
 
 
 class Receiver:
-    def __init__(self):
+    def __init__(self, grid="1x1"):
+        self.grid = grid
+        columns, rows = GRIDS[grid]
+        self.per_frame = columns * rows
         self.packets = {}
         self.session = None
         self.duplicates = self.rejected = self.payload_bytes = 0
-        self.last_position = None
+        self.last_frame = None
         self.pass_counts = [0]
 
     def add(self, packet):
@@ -21,19 +29,21 @@ class Receiver:
             # Unrelated QR codes and damaged packets may appear in camera footage.
             self.rejected += 1
             return False
+        session = transfer, total, packet[VERSION_OFFSET]
         if self.session is None:
-            self.session = (transfer, total)
-        elif self.session != (transfer, total):
+            self.session = session
+        elif self.session != session:
             raise ValueError("Mixed transfers")
 
-        # Frame zero is the manifest. A backwards jump suggests a loop boundary.
+        # Compare frame numbers so a repeated grid does not look like a new pass.
         position = index + 1 if kind == DATA else 0
-        if self.last_position is not None and position < self.last_position:
+        frame = position // self.per_frame
+        if self.last_frame is not None and frame < self.last_frame:
             self.pass_counts.append(0)
-        self.last_position = position
+        self.last_frame = frame
         if position in self.packets:
             if self.packets[position] != packet:
-                raise ValueError(f"Conflicting packet at frame {position}")
+                raise ValueError(f"Conflicting packet at position {position}")
             self.duplicates += 1
             return True
         self.packets[position] = packet
@@ -41,6 +51,19 @@ class Receiver:
             self.payload_bytes += len(payload)
             self.pass_counts[-1] += 1
         return True
+
+    def add_frame(self, image, map_cells=map):
+        if self.per_frame == 1:
+            map_cells = map
+        # Keep packet accounting in display order even when scans run in parallel.
+        for cell, packets in map_cells(detect, tiles(image, self.grid)):
+            found = False
+            for packet in packets:
+                found |= self.add(packet)
+            if not found:
+                # During display transitions a dark module can appear gray.
+                for packet in scan(cell.point(lambda value: 255 if value > 160 else 0)):
+                    self.add(packet)
 
     @property
     def complete(self):
@@ -67,27 +90,21 @@ class Receiver:
         return restore(self.packets.values())
 
 
-def receive(frames, *, live=False, progress=None):
-    receiver = Receiver()
+def receive(frames, *, live=False, progress=None, grid="1x1", workers=1):
+    receiver = Receiver(grid)
     started = monotonic()
     last_report = -1
     seconds = 0
-    for image, elapsed in frames:
-        found = False
-        for packet in scan(image):
-            found |= receiver.add(packet)
-        if not found:
-            # During display transitions a dark module can appear gray.
-            # Retry with a higher white threshold, still checking every CRC.
-            for packet in scan(image.point(lambda value: 255 if value > 160 else 0)):
-                receiver.add(packet)
-        now = monotonic()
-        seconds = now - started if live or elapsed is None else elapsed
-        if progress and now - last_report >= 0.5:
-            print("\r" + receiver.status(seconds), end="", flush=True, file=progress)
-            last_report = now
-        if live and receiver.complete:
-            break
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for image, elapsed in frames:
+            receiver.add_frame(image, pool.map if workers > 1 else map)
+            now = monotonic()
+            seconds = now - started if live or elapsed is None else elapsed
+            if progress and now - last_report >= 0.5:
+                print("\r" + receiver.status(seconds), end="", flush=True, file=progress)
+                last_report = now
+            if live and receiver.complete:
+                break
     if progress:
         print("\r" + receiver.status(seconds), file=progress)
         print("New data chunks per inferred pass:", *receiver.pass_counts, file=progress)

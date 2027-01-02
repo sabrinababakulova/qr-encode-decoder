@@ -5,8 +5,11 @@ import zxingcpp
 from PIL import Image
 
 
-def symbol(packet):
-    return segno.make_qr(packet, mode="byte", version=10, error="M", boost_error=False)
+def symbol(packet, version=10, error="M"):
+    try:
+        return segno.make_qr(packet, mode="byte", version=version, error=error, boost_error=False)
+    except segno.DataOverflowError as exc:
+        raise ValueError(f"Packet of {len(packet)} bytes exceeds QR {version}-{error} capacity") from exc
 
 
 def write(packet, path):

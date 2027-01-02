@@ -6,10 +6,10 @@ See [README.md](README.md) for setup, CLI commands and the current packet format
 
 ## Transmission design
 
-The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current prototype displays **one full-screen QR code per frame at 24 fps**. Start camera testing with that format and keep the grid as a benchmark experiment.
+The original proposal used 24 QR codes per frame in a 6 × 4 grid. The camera-tested default remains **one full-screen QR code per frame at 24 fps**. Configurable grids are available for direct MP4 benchmarks.
 
 1. Read the PDF as bytes and compute its SHA-256 digest.
-2. Split it into 180-byte chunks. Add a transfer ID, chunk index, total count, payload length and CRC32 to each packet alongside the protocol signature, version and packet type.
+2. Split it into chunks of 180 bytes by default. Add a transfer ID, chunk index, total count, payload length and CRC32 to each packet alongside the protocol signature, version and packet type.
 3. Send the filename, file size and digest in a metadata packet. Repeat it on each loop. Consider more frequent metadata and a MIME type for future formats.
 4. Encode raw packets with Segno. Preserve the white margin and use whole pixels for each QR module. Write an H.264 MP4 with PyAV.
 5. Read video frames with PyAV and decode QR symbols with ZXing-C++. Validate packets, group them by transfer ID and ignore identical duplicates.
@@ -31,7 +31,7 @@ The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current p
 - [x] Decode packets directly from video without the source images.
 - [x] Handle duplicate and out-of-order packets across loops.
 - [x] Report progress and missing chunks.
-- [ ] Add configurable grids for the original multi-code experiment.
+- [x] Add configurable grids for the original multi-code experiment.
 
 **Done when** the MP4 alone is enough to recover the original PDF byte for byte.
 
@@ -42,7 +42,7 @@ The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current p
 - [x] Start recording mid-loop and verify recovery across passes.
 - [x] Add continuous macOS camera capture using PyAV and AVFoundation.
 - [x] Show completion percentage, missing packets, duplicates and useful bytes per second.
-- [ ] Test multiple QR codes per frame when grid mode is available.
+- [ ] Test multiple QR codes per frame with a physical camera.
 
 **Done when** the receiver restores a verified PDF from a recording of a separate screen. Matching frame rates alone do not synchronize exposure with display changes.
 
@@ -50,15 +50,19 @@ The original proposal used 24 QR codes per frame in a 6 × 4 grid. The current p
 
 ## Phase 4 — Performance and recovery
 
-- [ ] Benchmark QR versions, payload sizes, error correction levels and frame rates.
-- [ ] Compare 1 × 1, 2 × 2, 4 × 3, 6 × 4 and 8 × 5 layouts at 1080p and 4K.
-- [ ] For grids, detect corner markers, correct perspective and crop individual cells.
-- [ ] Benchmark parallel decoding and measure CPU usage.
-- [ ] Test glare, motion blur, autofocus changes, compression and dropped frames.
+- [x] Benchmark QR versions, payload sizes, error correction levels and frame rates.
+- [x] Compare 1 × 1, 2 × 2, 4 × 3, 6 × 4 and 8 × 5 layouts at 1080p and 4K.
+- [x] Crop individual cells for aligned grid videos.
+- [ ] Detect corner markers and correct perspective in camera recordings before cropping.
+- [x] Benchmark parallel decoding and measure CPU usage.
+- [x] Simulate dropped frames with repeatable loss across playback passes.
+- [ ] Test glare, motion blur, autofocus changes and compression.
 - [ ] Add Reed–Solomon recovery using an existing library. Try 100 data packets plus 20 recovery packets per group.
 - [ ] Compare recovery against simple looping under identical capture conditions.
 
 **Benchmark goal** for the grid experiment is a verified 1 MiB transfer in under a minute. Record time to completion, useful throughput, missed packets and loop count.
+
+**Direct MP4 result.** A 1080p 4 × 3 grid at 30 fps with three frames per grid recovered 1 MiB in 48.53 seconds of playback. All 5,827 packets arrived in one pass at 21,605 useful B/s. A physical screen-to-camera grid test is still outstanding. See [measurements and reproduction steps](BENCHMARKS.md).
 
 ### Theoretical throughput
 
